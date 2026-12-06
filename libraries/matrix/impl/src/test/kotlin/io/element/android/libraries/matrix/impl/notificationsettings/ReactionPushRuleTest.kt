@@ -53,7 +53,7 @@ class ReactionPushRuleTest {
     }
 
     @Test
-    fun `repair: an account that never used the switch gets only the others rule, after its own rules`() {
+    fun `repair - an account that never used the switch gets only the others rule, after its own rules`() {
         assertThat(ReactionPushRule.plan(pushRules(), me, switchOn = null))
             .containsExactly(Operation.PutRule(others, ReactionPushRule.othersRuleBody(), after = null))
         assertThat(ReactionPushRule.plan(pushRules(muteRule()), me, switchOn = null))
@@ -61,7 +61,7 @@ class ReactionPushRuleTest {
     }
 
     @Test
-    fun `repair: nothing when the rules are in shape`() {
+    fun `repair - nothing when the rules are in shape`() {
         assertThat(ReactionPushRule.plan(pushRules(muteRule(), othersRule()), me, switchOn = null)).isEmpty()
         assertThat(ReactionPushRule.plan(pushRules(muteRule(), switchRule(on = true), othersRule()), me, switchOn = null)).isEmpty()
         assertThat(ReactionPushRule.plan(pushRules(switchRule(on = false), othersRule()), me, switchOn = null)).isEmpty()
@@ -69,7 +69,7 @@ class ReactionPushRuleTest {
     }
 
     @Test
-    fun `repair: the first version's rule is rewritten after the mute rules, keeping on, then the others rule after it`() {
+    fun `repair - the first version's rule is rewritten after the mute rules, keeping on, then the others rule after it`() {
         assertThat(ReactionPushRule.plan(pushRules(oldRule(), muteRule()), me, switchOn = null)).containsExactly(
             Operation.PutRule(rule, ReactionPushRule.ruleBody(me, enabled = true), after = mute),
             Operation.PutRule(others, ReactionPushRule.othersRuleBody(), after = rule),
@@ -77,7 +77,7 @@ class ReactionPushRuleTest {
     }
 
     @Test
-    fun `repair: a pair in the wrong order or a broken or disabled others rule is put right`() {
+    fun `repair - a pair in the wrong order or a broken or disabled others rule is put right`() {
         assertThat(ReactionPushRule.plan(pushRules(othersRule(), switchRule(on = true)), me, switchOn = null)).containsExactly(
             Operation.PutRule(rule, ReactionPushRule.ruleBody(me, enabled = true), after = null),
             Operation.PutRule(others, ReactionPushRule.othersRuleBody(), after = rule),
