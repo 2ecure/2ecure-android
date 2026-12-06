@@ -126,6 +126,12 @@ interface NotificationSettingsService {
      */
     suspend fun setReactionNotificationsEnabled(enabled: Boolean): Result<Unit>
 
+    /**
+     * 2ecure: brings the account's reaction push rules into shape (the rule for other reactions exists, the switch's
+     * rule uses `related_event_match` and comes first). Meant to run once per session; does nothing when all is in place.
+     */
+    suspend fun repairReactionPushRules(): Result<Unit>
+
     /** The rooms that have an enabled rule of their own rather than following the defaults. */
     suspend fun getRoomsWithUserDefinedRules(): Result<List<RoomId>>
 

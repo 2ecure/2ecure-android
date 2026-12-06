@@ -295,9 +295,9 @@ class DefaultNotifiableEventResolver(
                 ResolvedPushEvent.Event(notifiableEventMessage)
             }
             is NotificationContent.MessageLike.ReactionContent -> {
-                // 2ecure: reactions only get here when the account turned on notifications for reactions to its own
-                // messages (push rule `com.2ecure.reactions`). The rule can't tell whose message was reacted to, so
-                // only reactions by someone else to a message of this account are shown, and none in a muted room.
+                // 2ecure: the server pushes a reaction only to the author of the message reacted to, when they turned on
+                // notifications for reactions (push rule `com.2ecure.reactions`, docs/reaction-notifications.md). The
+                // app checks it again: only someone else's reaction to a message of this account, none in a muted room.
                 val reactionSenderId = content.senderId
                 if (reactionSenderId == null || reactionSenderId == userId || content.relatedEventSenderId != userId || isRoomMuted(client)) {
                     Timber.tag(loggerTag.value).d("Ignoring notification for reaction")

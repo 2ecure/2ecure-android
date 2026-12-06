@@ -30,6 +30,7 @@ import io.element.android.libraries.matrix.test.A_SESSION_ID
 import io.element.android.libraries.matrix.test.FakeHomeserverCapabilitiesProvider
 import io.element.android.libraries.matrix.test.FakeMatrixClient
 import io.element.android.libraries.matrix.test.encryption.FakeEncryptionService
+import io.element.android.libraries.matrix.test.notificationsettings.FakeNotificationSettingsService
 import io.element.android.libraries.matrix.test.roomlist.FakeRoomListService
 import io.element.android.libraries.matrix.test.sync.FakeSyncService
 import io.element.android.libraries.matrix.test.verification.FakeSessionVerificationService
@@ -69,6 +70,24 @@ class LoggedInPresenterTest {
             assertThat(initialState.syncIndicatorState).isEqualTo(SyncIndicatorState.Hidden)
             assertThat(initialState.pusherRegistrationState.isUninitialized()).isTrue()
             assertThat(initialState.ignoreRegistrationError).isFalse()
+        }
+    }
+
+    // 2ecure: docs/reaction-notifications.md
+    @Test
+    fun `present - the reaction push rules are checked once`() = runTest {
+        val notificationSettingsService = FakeNotificationSettingsService()
+        val matrixClient = FakeMatrixClient(
+            accountManagementUrlResult = { Result.success(null) },
+            notificationSettingsService = notificationSettingsService,
+        )
+        createLoggedInPresenter(
+            matrixClient = matrixClient,
+        ).test {
+            awaitItem()
+            advanceUntilIdle()
+            assertThat(notificationSettingsService.repairReactionPushRulesCount).isEqualTo(1)
+            cancelAndIgnoreRemainingEvents()
         }
     }
 

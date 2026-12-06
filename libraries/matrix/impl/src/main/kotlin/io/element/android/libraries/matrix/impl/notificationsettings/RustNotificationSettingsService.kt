@@ -24,11 +24,13 @@ import kotlinx.coroutines.withContext
 import org.matrix.rustcomponents.sdk.Client
 import org.matrix.rustcomponents.sdk.NotificationSettingsDelegate
 import org.matrix.rustcomponents.sdk.NotificationSettingsException
-import org.matrix.rustcomponents.sdk.RuleKind
 import timber.log.Timber
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
 
 class RustNotificationSettingsService(
-    client: Client,
+    private val client: Client,
     sessionCoroutineScope: CoroutineScope,
     private val dispatchers: CoroutineDispatchers,
 ) : NotificationSettingsService {
@@ -154,13 +156,55 @@ class RustNotificationSettingsService(
 
     override suspend fun setReactionNotificationsEnabled(enabled: Boolean): Result<Unit> = withContext(dispatchers.io) {
         runCatchingExceptions {
-            notificationSettings.await().setCustomPushRule(
-                ruleId = ReactionPushRule.RULE_ID,
-                ruleKind = RuleKind.Override,
-                actions = ReactionPushRule.actions(enabled),
-                conditions = ReactionPushRule.conditions,
-            )
+            applyReactionPushRules(switchOn = enabled)
             reactionNotificationsWritten = enabled
+        }
+    }
+
+    override suspend fun repairReactionPushRules(): Result<Unit> = withContext(dispatchers.io) {
+        runCatchingExceptions {
+            val operations = applyReactionPushRules(switchOn = null)
+            if (operations.isNotEmpty()) Timber.i("Reaction push rules repaired: $operations")
+        }
+    }
+
+    // Planned from the account's current rules, read just before, so a write from another device in between isn't undone.
+    private fun applyReactionPushRules(switchOn: Boolean?): List<String> {
+        val current = pushRulesRequest("GET", "/_matrix/client/v3/pushrules/")
+        val operations = ReactionPushRule.plan(current, client.userId(), switchOn)
+        operations.forEach { operation ->
+            val rule = "/_matrix/client/v3/pushrules/global/override/" + URLEncoder.encode(operation.ruleId, "UTF-8")
+            when (operation) {
+                is ReactionPushRule.Operation.PutRule -> {
+                    val query = operation.after?.let { "?after=" + URLEncoder.encode(it, "UTF-8") }.orEmpty()
+                    pushRulesRequest("PUT", rule + query, operation.body)
+                }
+                is ReactionPushRule.Operation.SetActions -> pushRulesRequest("PUT", "$rule/actions", operation.body)
+                is ReactionPushRule.Operation.Enable -> pushRulesRequest("PUT", "$rule/enabled", """{"enabled":true}""")
+            }
+        }
+        return operations.map { "${it::class.simpleName} ${it.ruleId}" }
+    }
+
+    // The SDK can't write a related_event_match condition: the client-server API with the session's access token, as for presence.
+    private fun pushRulesRequest(method: String, path: String, body: String? = null): String {
+        val session = client.session()
+        val connection = URL(session.homeserverUrl.trimEnd('/') + path).openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = method
+            connection.connectTimeout = 15_000
+            connection.readTimeout = 15_000
+            connection.setRequestProperty("Authorization", "Bearer ${session.accessToken}")
+            if (body != null) {
+                connection.doOutput = true
+                connection.setRequestProperty("Content-Type", "application/json")
+                connection.outputStream.use { it.write(body.toByteArray()) }
+            }
+            val code = connection.responseCode
+            if (code !in 200..299) error("Push rule request $method ${path.substringBefore('?')} failed with HTTP $code")
+            return connection.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            connection.disconnect()
         }
     }
 

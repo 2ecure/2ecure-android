@@ -164,6 +164,14 @@ class FakeNotificationSettingsService(
         return Result.success(Unit)
     }
 
+    var repairReactionPushRulesCount = 0
+        private set
+
+    override suspend fun repairReactionPushRules(): Result<Unit> {
+        repairReactionPushRulesCount++
+        return Result.success(Unit)
+    }
+
     override suspend fun getRoomsWithUserDefinedRules(): Result<List<RoomId>> {
         return getRoomsWithUserDefinedRulesResult()
     }

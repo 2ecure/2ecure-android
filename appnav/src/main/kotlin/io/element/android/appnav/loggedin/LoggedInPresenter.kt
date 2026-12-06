@@ -58,6 +58,10 @@ import kotlin.time.Duration.Companion.seconds
 private val pusherTag = LoggerTag("Pusher", LoggerTag.PushLoggerTag)
 
 @Inject
+// 2ecure: how often and how far apart the reaction push rules are checked again after a failure.
+private const val REACTION_RULES_ATTEMPTS = 4
+private val REACTION_RULES_RETRY_DELAY = 60.seconds
+
 class LoggedInPresenter(
     private val matrixClient: MatrixClient,
     private val syncService: SyncService,
@@ -149,6 +153,17 @@ class LoggedInPresenter(
                         matrixClient.setOwnPresence(isOnline = false)
                     }
                 }
+        }
+
+        LaunchedEffect(Unit) {
+            // 2ecure: the reaction push rules in shape once per session, for every account (docs/reaction-notifications.md).
+            // A failure (an access token that expired before the SDK refreshed it, no network) is tried again a few times.
+            for (attempt in 1..REACTION_RULES_ATTEMPTS) {
+                val result = matrixClient.notificationSettingsService.repairReactionPushRules()
+                if (result.isSuccess) break
+                Timber.w(result.exceptionOrNull(), "Could not check the reaction push rules (attempt $attempt)")
+                if (attempt < REACTION_RULES_ATTEMPTS) delay(REACTION_RULES_RETRY_DELAY)
+            }
         }
 
         LaunchedEffect(Unit) {

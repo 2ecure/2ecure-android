@@ -24,6 +24,7 @@ import org.matrix.rustcomponents.sdk.NoHandle
 import org.matrix.rustcomponents.sdk.Room
 import org.matrix.rustcomponents.sdk.RoomInfo
 import org.matrix.rustcomponents.sdk.RoomInfoListener
+import org.matrix.rustcomponents.sdk.RoomMember
 import org.matrix.rustcomponents.sdk.RoomMembersIterator
 import org.matrix.rustcomponents.sdk.TaskHandle
 import org.matrix.rustcomponents.sdk.TimelineEvent
@@ -40,6 +41,7 @@ class FakeFfiRoom(
     private val roomInfo: RoomInfo = aRustRoomInfo(id = roomId.value),
     private val testScope: CoroutineScope = GlobalScope,
     private val loadOrFetchEventLambda: (String) -> TimelineEvent = { lambdaError() },
+    private val memberLambda: (String) -> RoomMember = { lambdaError() },
 ) : Room(NoHandle) {
     override fun id(): String {
         return roomId.value
@@ -71,6 +73,10 @@ class FakeFfiRoom(
 
     override suspend fun loadOrFetchEvent(eventId: String): TimelineEvent {
         return loadOrFetchEventLambda(eventId)
+    }
+
+    override suspend fun member(userId: String): RoomMember {
+        return memberLambda(userId)
     }
 
     private var roomInfoUpdatesFlow = MutableStateFlow(roomInfo)

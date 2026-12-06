@@ -9,6 +9,7 @@
 package io.element.android.libraries.matrix.impl.notification
 
 import com.google.common.truth.Truth.assertThat
+import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.exception.NotificationResolverException
 import io.element.android.libraries.matrix.api.exception.isNetworkError
 import io.element.android.libraries.matrix.api.notification.NotificationContent
@@ -16,6 +17,8 @@ import io.element.android.libraries.matrix.api.timeline.item.event.TextMessageTy
 import io.element.android.libraries.matrix.impl.fixtures.factories.aRustBatchNotificationResultOk
 import io.element.android.libraries.matrix.impl.fixtures.factories.aRustNotificationEventTimeline
 import io.element.android.libraries.matrix.impl.fixtures.factories.aRustNotificationItem
+import io.element.android.libraries.matrix.impl.fixtures.factories.aRustRoomInfo
+import io.element.android.libraries.matrix.impl.fixtures.factories.aRustRoomMember
 import io.element.android.libraries.matrix.impl.fixtures.factories.aRustTimelineEventContentMessageLike
 import io.element.android.libraries.matrix.impl.fixtures.fakes.FakeFfiNotificationClient
 import io.element.android.libraries.matrix.impl.fixtures.fakes.FakeFfiRoom
@@ -39,6 +42,7 @@ import org.matrix.rustcomponents.sdk.MessageLikeEventContent
 import org.matrix.rustcomponents.sdk.NotificationClient
 import org.matrix.rustcomponents.sdk.NotificationStatus
 import org.matrix.rustcomponents.sdk.TimelineEventContent
+import uniffi.matrix_sdk_base.EncryptionState
 
 class RustNotificationServiceTest {
     @Test
@@ -204,6 +208,75 @@ class RustNotificationServiceTest {
         val sut = createRustNotificationService(notificationClient = notificationClient)
         val exception = sut.getNotifications(mapOf(A_ROOM_ID to listOf(AN_EVENT_ID))).getOrThrow()[AN_EVENT_ID]!!.exceptionOrNull()
         assertThat(exception?.isNetworkError()).isTrue()
+    }
+
+    @Test
+    fun `a reaction the SDK filtered out is loaded, with its sender and the message reacted to`() = runTest {
+        val notificationClient = FakeFfiNotificationClient(
+            notificationItemResult = mapOf(AN_EVENT_ID.value to aRustBatchNotificationResultOk(notificationStatus = NotificationStatus.EventFilteredOut)),
+            getRoomResult = {
+                FakeFfiRoom(
+                    roomInfo = aRustRoomInfo(displayName = "Velo", encryptionState = EncryptionState.ENCRYPTED),
+                    loadOrFetchEventLambda = { eventId ->
+                        when (eventId) {
+                            AN_EVENT_ID.value -> FakeFfiTimelineEvent(
+                                timelineEventContent = aRustTimelineEventContentMessageLike(
+                                    content = MessageLikeEventContent.ReactionContent(relatedEventId = AN_EVENT_ID_2.value),
+                                ),
+                                senderId = A_USER_ID_2.value,
+                            )
+                            else -> FakeFfiTimelineEvent(senderId = A_USER_ID.value)
+                        }
+                    },
+                    memberLambda = { userId -> aRustRoomMember(UserId(userId), displayName = "Bob") },
+                )
+            },
+        )
+        val sut = createRustNotificationService(notificationClient = notificationClient)
+        val result = sut.getNotifications(mapOf(A_ROOM_ID to listOf(AN_EVENT_ID))).getOrThrow()[AN_EVENT_ID]!!.getOrThrow()
+        assertThat(result.getDisambiguatedDisplayName(A_USER_ID_2)).isEqualTo("Bob")
+        assertThat(result.roomDisplayName).isEqualTo("Velo")
+        assertThat(result.isEncrypted).isTrue()
+        assertThat(result.content).isEqualTo(
+            NotificationContent.MessageLike.ReactionContent(
+                relatedEventId = AN_EVENT_ID_2.value,
+                senderId = A_USER_ID_2,
+                key = null,
+                relatedEventSenderId = A_USER_ID,
+                relatedEventContent = NotificationContent.MessageLike.RoomMessage(
+                    senderId = A_USER_ID,
+                    messageType = TextMessageType(body = A_MESSAGE, formatted = null),
+                ),
+            )
+        )
+    }
+
+    @Test
+    fun `an event the SDK filtered out that can't be loaded for a network error is tried again later`() = runTest {
+        val notificationClient = FakeFfiNotificationClient(
+            notificationItemResult = mapOf(AN_EVENT_ID.value to aRustBatchNotificationResultOk(notificationStatus = NotificationStatus.EventFilteredOut)),
+            getRoomResult = {
+                FakeFfiRoom(
+                    loadOrFetchEventLambda = {
+                        throw RustClientException.Generic(msg = "error sending request for url (https://matrix.example.org)", details = null)
+                    },
+                )
+            },
+        )
+        val sut = createRustNotificationService(notificationClient = notificationClient)
+        val exception = sut.getNotifications(mapOf(A_ROOM_ID to listOf(AN_EVENT_ID))).getOrThrow()[AN_EVENT_ID]!!.exceptionOrNull()
+        assertThat(exception?.isNetworkError()).isTrue()
+    }
+
+    @Test
+    fun `an event the SDK filtered out that isn't a reaction stays filtered out`() = runTest {
+        val notificationClient = FakeFfiNotificationClient(
+            notificationItemResult = mapOf(AN_EVENT_ID.value to aRustBatchNotificationResultOk(notificationStatus = NotificationStatus.EventFilteredOut)),
+            getRoomResult = { FakeFfiRoom(loadOrFetchEventLambda = { FakeFfiTimelineEvent() }) },
+        )
+        val sut = createRustNotificationService(notificationClient = notificationClient)
+        val exception = sut.getNotifications(mapOf(A_ROOM_ID to listOf(AN_EVENT_ID))).getOrThrow()[AN_EVENT_ID]!!.exceptionOrNull()
+        assertThat(exception).isEqualTo(NotificationResolverException.EventFilteredOut)
     }
 
     @Test
