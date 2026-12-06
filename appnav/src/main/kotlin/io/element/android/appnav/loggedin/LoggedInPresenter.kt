@@ -57,11 +57,11 @@ import kotlin.time.Duration.Companion.seconds
 
 private val pusherTag = LoggerTag("Pusher", LoggerTag.PushLoggerTag)
 
-@Inject
 // 2ecure: how often and how far apart the reaction push rules are checked again after a failure.
 private const val REACTION_RULES_ATTEMPTS = 4
 private val REACTION_RULES_RETRY_DELAY = 60.seconds
 
+@Inject
 class LoggedInPresenter(
     private val matrixClient: MatrixClient,
     private val syncService: SyncService,
